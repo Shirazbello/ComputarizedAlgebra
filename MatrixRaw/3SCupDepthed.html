@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Solid Colored 3D Cup Matrix</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-top: 20px;
+            background: #f4f4f9;
+        }
+
+        canvas {
+            background: #ffffff;
+            border: 1px solid #ccc;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .info {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #444;
+        }
+    </style>
+</head>
+
+<body>
+
+    <canvas id="canvas" width="500" height="500"></canvas>
+
+    <div class="controls">
+        <label>Spin Y: <input type="range" id="rotY" min="0" max="360" value="35"></label>
+        <label>Tilt X: <input type="range" id="rotX" min="-90" max="90" value="-25"></label>
+        <button id="toggleAnim">Pause</button>
+    </div>
+    <div class="info">Tilt negative (-X) to look inside the open cup!</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const rotYSlider = document.getElementById('rotY');
+        const rotXSlider = document.getElementById('rotX');
+        const toggleBtn = document.getElementById('toggleAnim');
+
+        // 1. THE 3D CUP MATRIX (8 vertices [x, y, z])
+        const vertices = [
+            { x: -1, y: -2, z: 1 }, // 0: Front-left bottom
+            { x: 1, y: -2, z: 1 }, // 1: Front-right bottom
+            { x: 1, y: -2, z: -1 }, // 2: Back-right bottom
+            { x: -1, y: -2, z: -1 }, // 3: Back-left bottom
+            { x: -1, y: 2, z: 1 }, // 4: Front-left top
+            { x: 1, y: 2, z: 1 }, // 5: Front-right top
+            { x: 1, y: 2, z: -1 }, // 6: Back-right top
+            { x: -1, y: 2, z: -1 }  // 7: Back-left top
+        ];
+
+        // 2. FACE LIST (5 faces: 4 walls + 1 bottom; top is left open!)
+        // Different shades simulate basic 3D lighting on each side
+        const faces = [
+            { indices: new Array(0, 1, 2, 3), color: '#1b4965', name: 'Bottom' },     // Bottom base
+            { indices: new Array(0, 1, 5, 4), color: '#5fa8d3', name: 'Front Wall' }, // Front wall
+            { indices: new Array(1, 2, 6, 5), color: '#2c7da0', name: 'Right Wall' }, // Right wall
+            { indices: new Array(2, 3, 7, 6), color: '#62b6cb', name: 'Back Wall' },  // Back wall
+            { indices: new Array(3, 0, 4, 7), color: '#89c2d9', name: 'Left Wall' }   // Left wall
+        ];
+
+
+        let angleY = 35;
+        let angleX = -25; // Tilted slightly forward so you can see inside the cup
+        let isAnimating = true;
+
+        // 3. RAW 3D ROTATION MATRICES
+        function rotate3D(point, axDeg, ayDeg) {
+            const ax = (axDeg * Math.PI) / 180;
+            const ay = (ayDeg * Math.PI) / 180;
+
+            // Rotate around Y-axis
+            let x1 = point.x * Math.cos(ay) + point.z * Math.sin(ay);
+            let y1 = point.y;
+            let z1 = -point.x * Math.sin(ay) + point.z * Math.cos(ay);
+
+            // Rotate around X-axis
+            let x2 = x1;
+            let y2 = y1 * Math.cos(ax) - z1 * Math.sin(ax);
+            let z2 = y1 * Math.sin(ax) + z1 * Math.cos(ax);
+
+            return { x: x2, y: y2, z: z2 };
+        }
+
+        // 4. PERSPECTIVE PROJECTION
+        function projectTo2D(point3D) {
+            const fov = 400;
+            const cameraDist = 7;
+            const z = point3D.z + cameraDist;
+
+            const scale = fov / z;
+            return {
+                px: canvas.width / 2 + point3D.x * scale,
+                py: canvas.height / 2 - point3D.y * scale
+            };
+        }
+
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Step A: Rotate all 8 vertices in 3D space
+            const rotatedVertices = vertices.map(v => rotate3D(v, angleX, angleY));
+
+            // Step B: Project rotated vertices onto 2D canvas
+            const projectedVertices = rotatedVertices.map(v => projectTo2D(v));
+
+            // Step C: Calculate average depth (Z) for each face
+            const sortedFaces = faces.map(face => {
+                const avgZ = face.indices.reduce((sum, idx) => sum + rotatedVertices[idx].z, 0) / face.indices.length;
+                return { ...face, avgZ };
+            });
+
+            // Step D: PAINTER'S ALGORITHM - Sort faces from farthest (smallest Z) to closest (largest Z)
+            // Note: In our rotation math, +Z points toward the viewer, so smaller Z is farther away
+            sortedFaces.sort((a, b) => a.avgZ - b.avgZ);
+
+            // Step E: Draw faces back-to-front
+            sortedFaces.forEach(face => {
+                ctx.beginPath();
+                face.indices.forEach((vertexIdx, i) => {
+                    const p = projectedVertices[vertexIdx];
+                    if (i === 0) ctx.moveTo(p.px, p.py);
+                    else ctx.lineTo(p.px, p.py);
+                });
+                ctx.closePath();
+
+                // Fill with face color
+                ctx.fillStyle = face.color;
+                ctx.fill();
+
+                // Draw crisp edge border
+                ctx.strokeStyle = '#0d2b45';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            });
+        }
+
+        function loop() {
+            if (isAnimating) {
+                angleY = (angleY + 0.6) % 360;
+                rotYSlider.value = angleY;
+                render();
+            }
+            requestAnimationFrame(loop);
+        }
+
+        rotYSlider.addEventListener('input', (e) => {
+            isAnimating = false;
+            toggleBtn.textContent = 'Play';
+            angleY = parseFloat(e.target.value);
+            render();
+        });
+
+        rotXSlider.addEventListener('input', (e) => {
+            angleX = parseFloat(e.target.value);
+            render();
+        });
+
+        toggleBtn.addEventListener('click', () => {
+            isAnimating = !isAnimating;
+            toggleBtn.textContent = isAnimating ? 'Pause' : 'Play';
+        });
+
+        loop();
+    </script>
+</body>
+
+</html>

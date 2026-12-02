@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Raw 3D Cup Matrix Simulation</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-top: 20px;
+            background: #f4f4f9;
+        }
+
+        canvas {
+            background: #ffffff;
+            border: 1px solid #ccc;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .info {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #444;
+        }
+    </style>
+</head>
+
+<body>
+
+    <canvas id="canvas" width="500" height="500"></canvas>
+
+    <div class="controls">
+        <label>Spin Y: <input type="range" id="rotY" min="0" max="360" value="30"></label>
+        <label>Tilt X: <input type="range" id="rotX" min="-90" max="90" value="20"></label>
+        <button id="toggleAnim">Pause</button>
+    </div>
+    <div class="info">Solid bottom face + open top rim (8 vertices, 12 edges)</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const rotYSlider = document.getElementById('rotY');
+        const rotXSlider = document.getElementById('rotX');
+        const toggleBtn = document.getElementById('toggleAnim');
+
+        // 1. THE 3D CUP MATRIX (8 columns = 8 vertices [x, y, z])
+        // Centered vertically around y = 0 (bottom at y = -2, top at y = 2) so it spins cleanly
+        const vertices = [
+            { x: -1, y: -2, z: 1 }, // 0: Front-left bottom
+            { x: 1, y: -2, z: 1 }, // 1: Front-right bottom
+            { x: 1, y: -2, z: -1 }, // 2: Back-right bottom
+            { x: -1, y: -2, z: -1 }, // 3: Back-left bottom
+            { x: -1, y: 2, z: 1 }, // 4: Front-left top
+            { x: 1, y: 2, z: 1 }, // 5: Front-right top
+            { x: 1, y: 2, z: -1 }, // 6: Back-right top
+            { x: -1, y: 2, z: -1 }  // 7: Back-left top
+        ];
+
+        // 2. EDGE LIST (Pairs of vertex indices to connect with lines)
+        const edges = [
+            // Bottom square base, [1, 2], [2, 3], [3, 0],
+            // Top square rim (open inside), [5, 6], [6, 7], [7, 4],
+            // 4 Vertical walls, [1, 5], [2, 6], [3, 7]
+        ];
+
+        let angleY = 30;
+        let angleX = 20;
+        let isAnimating = true;
+
+        // 3. RAW 3D ROTATION MATRICES
+        function rotate3D(point, axDeg, ayDeg) {
+            const ax = (axDeg * Math.PI) / 180;
+            const ay = (ayDeg * Math.PI) / 180;
+
+            // Step A: Rotate around Y-axis (spin left/right)
+            let x1 = point.x * Math.cos(ay) + point.z * Math.sin(ay);
+            let y1 = point.y;
+            let z1 = -point.x * Math.sin(ay) + point.z * Math.cos(ay);
+
+            // Step B: Rotate around X-axis (tilt up/down)
+            let x2 = x1;
+            let y2 = y1 * Math.cos(ax) - z1 * Math.sin(ax);
+            let z2 = y1 * Math.sin(ax) + z1 * Math.cos(ax);
+
+            return { x: x2, y: y2, z: z2 };
+        }
+
+        // 4. PERSPECTIVE PROJECTION (3D [x, y, z] -> 2D Screen [px, py])
+        function projectTo2D(point3D) {
+            const fov = 400;          // Field of view / zoom scale
+            const cameraDist = 7;     // Push cup away from camera so z is positive
+            const z = point3D.z + cameraDist;
+
+            // Divide x and y by depth (z) so farther corners look smaller
+            const scale = fov / z;
+            return {
+                px: canvas.width / 2 + point3D.x * scale,
+                py: canvas.height / 2 - point3D.y * scale // Flip Y for canvas pixels
+            };
+        }
+
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Transform and project all 8 vertices
+            const projected = vertices.map(v => {
+                const rotated = rotate3D(v, angleX, angleY);
+                return projectTo2D(rotated);
+            });
+
+            // Shade the solid bottom base (vertices 0, 1, 2, 3) so you can tell top from bottom
+            ctx.beginPath();
+            ctx.moveTo(projected[0].px, projected[0].py);
+            ctx.lineTo(projected[1].px, projected[1].py);
+            ctx.lineTo(projected[2].px, projected[2].py);
+            ctx.lineTo(projected[3].px, projected[3].py);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(0, 102, 204, 0.2)';
+            ctx.fill();
+
+            // Draw all 12 wireframe edges
+            ctx.strokeStyle = '#0066cc';
+            ctx.lineWidth = 2.5;
+            edges.forEach(([startIdx, endIdx]) => {
+                const p1 = projected[startIdx];
+                const p2 = projected[endIdx];
+                ctx.beginPath();
+                ctx.moveTo(p1.px, p1.py);
+                ctx.lineTo(p2.px, p2.py);
+                ctx.stroke();
+            });
+
+            // Draw corner dots
+            ctx.fillStyle = '#d9381e';
+            projected.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(p.px, p.py, 4, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function loop() {
+            if (isAnimating) {
+                angleY = (angleY + 0.6) % 360;
+                rotYSlider.value = angleY;
+                render();
+            }
+            requestAnimationFrame(loop);
+        }
+
+        rotYSlider.addEventListener('input', (e) => {
+            isAnimating = false;
+            toggleBtn.textContent = 'Play';
+            angleY = parseFloat(e.target.value);
+            render();
+        });
+
+        rotXSlider.addEventListener('input', (e) => {
+            angleX = parseFloat(e.target.value);
+            render();
+        });
+
+        toggleBtn.addEventListener('click', () => {
+            isAnimating = !isAnimating;
+            toggleBtn.textContent = isAnimating ? 'Pause' : 'Play';
+        });
+
+        loop();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Raw 2D Matrix Rotation</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-top: 20px;
+      background: #f4f4f9;
+    }
+    canvas {
+      background: #ffffff;
+      border: 1px solid #ccc;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+    .controls {
+      margin-top: 15px;
+      display: flex;
+      gap: 15px;
+      align-items: center;
+    }
+    .matrix-box {
+      margin-top: 10px;
+      font-family: monospace;
+      background: #eee;
+      padding: 10px 15px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="canvas" width="500" height="500"></canvas>
+
+  <div class="controls">
+    <label for="angleSlider">Angle (θ): <span id="angleVal">0</span>°</label>
+    <input type="range" id="angleSlider" min="0" max="360" value="0">
+    <button id="toggleAnim">Pause</button>
+  </div>
+
+  <div class="matrix-box" id="matrixDisplay"></div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const slider = document.getElementById('angleSlider');
+    const angleVal = document.getElementById('angleVal');
+    const toggleBtn = document.getElementById('toggleAnim');
+    const matrixDisplay = document.getElementById('matrixDisplay');
+
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const scale = 40; // 40 pixels = 1 unit on the grid
+
+    // Define a shape using [x, y] coordinate pairs (a triangle)
+    const originalPoints = [
+      { x: 1, y: 1 },
+      { x: 4, y: 1 },
+      { x: 2.5, y: 3.5 }
+    ];
+
+    let angleDeg = 0;
+    let isAnimating = true;
+
+    // Raw 2D Rotation Matrix Math
+    function rotatePoint(x, y, thetaRad) {
+      const cos = Math.cos(thetaRad);
+      const sin = Math.sin(thetaRad);
+
+      return {
+        x: x * cos - y * sin,
+        y: x * sin + y * cos
+      };
+    }
+
+    // Convert math coordinates (origin at center, +Y up) to canvas pixels
+    function toCanvasCoords(x, y) {
+      return {
+        px: centerX + x * scale,
+        py: centerY - y * scale
+      };
+    }
+
+    function drawGrid() {
+      ctx.strokeStyle = '#e0e0e0';
+      ctx.lineWidth = 1;
+
+      for (let x = 0; x <= canvas.width; x += scale) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= canvas.height; y += scale) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+
+      // Draw X and Y axes
+      ctx.strokeStyle = '#888';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, centerY);
+      ctx.lineTo(canvas.width, centerY);
+      ctx.moveTo(centerX, 0);
+      ctx.lineTo(centerX, canvas.height);
+      ctx.stroke();
+    }
+
+    function drawPolygon(points, color, fill) {
+      ctx.beginPath();
+      points.forEach((pt, index) => {
+        const { px, py } = toCanvasCoords(pt.x, pt.y);
+        if (index === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      if (fill) {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawGrid();
+
+      const thetaRad = (angleDeg * Math.PI) / 180;
+
+      // Apply matrix rotation to every vertex
+      const rotatedPoints = originalPoints.map(pt => rotatePoint(pt.x, pt.y, thetaRad));
+
+      // Draw original shape (faint gray) and rotated shape (blue)
+      drawPolygon(originalPoints, '#999', 'rgba(150, 150, 150, 0.2)');
+      drawPolygon(rotatedPoints, '#0066cc', 'rgba(0, 102, 204, 0.3)');
+
+      // Update UI readout
+      angleVal.textContent = Math.round(angleDeg);
+      slider.value = angleDeg;
+
+      const c = Math.cos(thetaRad).toFixed(2);
+      const s = Math.sin(thetaRad).toFixed(2);
+      matrixDisplay.innerHTML = `
+        R(${Math.round(angleDeg)}°) = [ ${c},  ${(-s).toFixed(2)} ]<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[ ${s},  ${c} ]
+      `;
+    }
+
+    function loop() {
+      if (isAnimating) {
+        angleDeg = (angleDeg + 0.5) % 360;
+        render();
+      }
+      requestAnimationFrame(loop);
+    }
+
+    slider.addEventListener('input', (e) => {
+      isAnimating = false;
+      toggleBtn.textContent = 'Play';
+      angleDeg = parseFloat(e.target.value);
+      render();
+    });
+
+    toggleBtn.addEventListener('click', () => {
+      isAnimating = !isAnimating;
+      toggleBtn.textContent = isAnimating ? 'Pause' : 'Play';
+    });
+
+    // Start simulation
+    loop();
+  </script>
+</body>
+</html>
